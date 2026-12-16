@@ -10,13 +10,18 @@ APP = str(config.ROOT / "app.py")
 
 
 @pytest.fixture(scope="module")
-def model_path(tmp_path_factory):
-    import sklearn
+def trained():
     df = load_dataset(config.DATA_PATH)
-    model = AgeGroupEnsemble(random_state=0).fit(df[FEATURES], df[TARGET])
+    return AgeGroupEnsemble(random_state=0).fit(df[FEATURES], df[TARGET])
+
+
+@pytest.fixture
+def model_path(trained, tmp_path):
+    import sklearn
+    model = trained
     metrics = {"sklearn_version": sklearn.__version__, "n_test": 1,
                "test": {"accuracy": 1.0, "roc_auc": 1.0}}
-    path = tmp_path_factory.mktemp("model") / "asd_model.joblib"
+    path = tmp_path / "asd_model.joblib"
     joblib.dump({"model": model, "test_index": [], "metrics": metrics}, path)
     return path
 
@@ -29,11 +34,17 @@ def app(model_path, monkeypatch):
     return at
 
 
-def answer(at, group, autistic: bool, skip: int | None = None):
+def result_text(at) -> str:
+    return " ".join(e.value for e in [*at.warning, *at.info, *at.error])
+
+
+def answer(at, group, autistic: bool, skip: int | None = None, trait_answers: int = 10):
+    """Answer every item on the autistic-trait side (or the other side); with `trait_answers`,
+    only the first that many items are on the trait side."""
     for i, item in enumerate(aq10.QUESTIONNAIRES[group], start=1):
         if i == skip:
             continue
-        on_agree_side = item.agree_scores == autistic
+        on_agree_side = item.agree_scores == (autistic and i <= trait_answers)
         at.radio(key=f"{group}_q{i}").set_value("Definitely agree" if on_agree_side else "Definitely disagree")
     at.selectbox(key="gender").set_value("Male")
     at.selectbox(key="ethnicity").set_value("White-European")
@@ -49,15 +60,49 @@ def test_adult_high_score(app):
     answer(app, aq10.ADULT, autistic=True)
     submit(app)
     assert app.metric[0].value == "10 / 10"
-    assert "Higher likelihood" in app.error[0].value
+    assert "At or above the referral cutoff" in app.warning[0].value
 
 
 def test_adult_low_score(app):
     answer(app, aq10.ADULT, autistic=False)
     submit(app)
     assert app.metric[0].value == "0 / 10"
-    assert "Lower likelihood" in app.success[0].value
-    assert not app.error
+    assert "Below the referral cutoff" in result_text(app)
+    assert "does not rule autism out" in result_text(app)
+    assert not app.warning and not app.error
+
+
+@pytest.mark.parametrize("age, group", [(25, aq10.ADULT), (14, aq10.ADOLESCENT)])
+@pytest.mark.parametrize("score, refer", [(5, False), (6, True), (7, True)])
+def test_the_cutoff_is_six_or_above(app, age, group, score, refer):
+    """NICE CG142 (amended June 2021): offer an assessment at 6 or above, not above 6."""
+    app.number_input[0].set_value(age).run()
+    answer(app, group, autistic=True, trait_answers=score)
+    submit(app)
+    assert app.metric[0].value == f"{score} / 10"
+    assert bool(app.warning) == refer
+    assert "disagree" not in result_text(app), "the model and the cutoff should agree"
+
+
+def test_extreme_estimates_are_not_shown_as_certain(app):
+    answer(app, aq10.ADULT, autistic=False)
+    submit(app)
+    assert app.metric[1].value not in ("0%", "100%")
+
+
+def test_ethnicity_can_be_withheld(app):
+    answer(app, aq10.ADULT, autistic=True)
+    app.selectbox(key="ethnicity").set_value("Prefer not to say")
+    submit(app)
+    assert app.metric[0].value == "10 / 10"
+
+
+def test_a_retrained_model_is_picked_up_without_a_restart(app, model_path):
+    bundle = joblib.load(model_path)
+    bundle["metrics"]["n_test"] = 4321
+    joblib.dump(bundle, model_path)
+    app.run()
+    assert "4321" in app.expander[0].markdown[0].value
 
 
 def test_adolescent_uses_adolescent_questionnaire(app):
@@ -66,7 +111,7 @@ def test_adolescent_uses_adolescent_questionnaire(app):
     answer(app, aq10.ADOLESCENT, autistic=True)
     submit(app)
     assert app.metric[0].value == "10 / 10"
-    assert "Higher likelihood" in app.error[0].value
+    assert "At or above the referral cutoff" in app.warning[0].value
 
 
 def test_unanswered_questions_are_reported(app):

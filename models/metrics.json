@@ -1,8 +1,11 @@
 {
-  "trained_at": "2026-10-19T18:02:32+00:00",
+  "trained_at": "2026-12-16T14:32:28+00:00",
   "sklearn_version": "1.9.1",
-  "n_train": 646,
-  "n_test": 162,
+  "referral_cutoff": 6,
+  "labels_corrected": 85,
+  "duplicate_rows_removed": 15,
+  "n_train": 634,
+  "n_test": 159,
   "cross_validation": {
     "accuracy": {
       "mean": 1.0,
@@ -22,7 +25,7 @@
     }
   },
   "test": {
-    "n": 162,
+    "n": 159,
     "accuracy": 1.0,
     "balanced_accuracy": 1.0,
     "precision": 1.0,
@@ -30,15 +33,15 @@
     "f1": 1.0,
     "roc_auc": 1.0,
     "confusion_matrix": {
-      "tn": 111,
+      "tn": 93,
       "fp": 0,
       "fn": 0,
-      "tp": 51
+      "tp": 66
     }
   },
   "test_by_group": {
     "Adult": {
-      "n": 141,
+      "n": 139,
       "accuracy": 1.0,
       "balanced_accuracy": 1.0,
       "precision": 1.0,
@@ -46,14 +49,14 @@
       "f1": 1.0,
       "roc_auc": 1.0,
       "confusion_matrix": {
-        "tn": 103,
+        "tn": 88,
         "fp": 0,
         "fn": 0,
-        "tp": 38
+        "tp": 51
       }
     },
     "Adolescent": {
-      "n": 21,
+      "n": 20,
       "accuracy": 1.0,
       "balanced_accuracy": 1.0,
       "precision": 1.0,
@@ -61,13 +64,12 @@
       "f1": 1.0,
       "roc_auc": 1.0,
       "confusion_matrix": {
-        "tn": 8,
+        "tn": 5,
         "fp": 0,
         "fn": 0,
-        "tp": 13
+        "tp": 15
       }
     }
   },
-  "aq10_rule_baseline_test_accuracy": 1.0,
-  "label_equals_aq10_rule_on_all_rows": true
+  "aq10_rule_baseline_test_accuracy": 1.0
 }

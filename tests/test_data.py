@@ -1,3 +1,5 @@
+import pandas as pd
+
 from asd.aq10 import REFERRAL_CUTOFF
 from asd.config import DATA_PATH
 from asd.data import BINARY_COLS, FEATURES, GROUP, SCORE_COLS, TARGET, build_features, load_dataset
@@ -19,10 +21,18 @@ def test_age_routing_matches_dataset_source():
     assert (route_by_age(df["age"]) == df[GROUP].to_numpy()).all()
 
 
-def test_labels_are_the_aq10_cutoff():
+def test_source_labels_are_the_old_cutoff():
     # Documents why the model cannot be more than an AQ-10 reproduction on this data.
+    raw = pd.read_csv(DATA_PATH)
+    assert ((raw[SCORE_COLS].sum(axis=1) > 6).astype(int) == raw[TARGET]).all()
+
+
+def test_labels_are_corrected_to_six_or_above():
     df = load_dataset(DATA_PATH)
-    assert ((df[SCORE_COLS].sum(axis=1) > REFERRAL_CUTOFF).astype(int) == df[TARGET]).all()
+    total = df[SCORE_COLS].sum(axis=1)
+    assert REFERRAL_CUTOFF == 6
+    assert ((total >= REFERRAL_CUTOFF).astype(int) == df[TARGET]).all()
+    assert (total == 6).sum() == 86  # the people the old rule left out
 
 
 def test_build_features_matches_training_encoding():

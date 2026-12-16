@@ -13,7 +13,7 @@ from sklearn.metrics import (accuracy_score, balanced_accuracy_score, confusion_
                              precision_score, recall_score, roc_auc_score)
 from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
 
-from asd.aq10 import GROUPS, REFERRAL_CUTOFF
+from asd.aq10 import GROUPS, REFERRAL_CUTOFF, needs_referral
 from asd.config import CV_FOLDS, DATA_PATH, METRICS_PATH, MODEL_PATH, RANDOM_STATE, TEST_SIZE
 from asd.data import FEATURES, GROUP, SCORE_COLS, TARGET, load_dataset
 from asd.model import AgeGroupEnsemble, route_by_age
@@ -40,6 +40,10 @@ def main():
     if not (routed == df[GROUP].to_numpy()).all():
         raise ValueError("Age-based routing disagrees with dataset_source; check the age boundaries")
 
+    # Identical rows could land on both sides of the split and leak into the test set.
+    rows_before = len(df)
+    df = df.drop_duplicates(FEATURES)
+
     X, y = df[FEATURES], df[TARGET].to_numpy()
     # Stratify on group x label so both splits keep the adult/adolescent and ASD/no-ASD mix.
     strata = (df[GROUP] + "_" + df[TARGET].astype(str)).to_numpy()
@@ -63,11 +67,15 @@ def main():
     y_pred = model.predict(X_test)
     test_groups = df[GROUP].to_numpy()[test_idx]
     # The labels are defined by the AQ-10 cutoff, so this rule is the baseline to compare against.
-    rule_pred = (X_test[SCORE_COLS].sum(axis=1).to_numpy() > REFERRAL_CUTOFF).astype(int)
+    rule_pred = needs_referral(X_test[SCORE_COLS].sum(axis=1).to_numpy()).astype(int)
+    source_labels = pd.read_csv(DATA_PATH)[TARGET].to_numpy()[df.index]
 
     metrics = {
         "trained_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "sklearn_version": sklearn.__version__,
+        "referral_cutoff": REFERRAL_CUTOFF,
+        "labels_corrected": int((source_labels != y).sum()),
+        "duplicate_rows_removed": rows_before - len(df),
         "n_train": int(len(train_idx)),
         "n_test": int(len(test_idx)),
         "cross_validation": cv_summary,
@@ -75,14 +83,14 @@ def main():
         "test_by_group": {g: evaluate(y_test[test_groups == g], y_pred[test_groups == g],
                                       y_prob[test_groups == g]) for g in GROUPS},
         "aq10_rule_baseline_test_accuracy": accuracy_score(y_test, rule_pred),
-        "label_equals_aq10_rule_on_all_rows": bool(
-            ((df[SCORE_COLS].sum(axis=1) > REFERRAL_CUTOFF).astype(int) == df[TARGET]).all()),
     }
 
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"model": model, "test_index": test_idx.tolist(), "metrics": metrics}, MODEL_PATH)
+    metrics = json.loads(json.dumps(metrics, default=float))  # plain numbers, same as in the JSON file
+    joblib.dump({"model": model, "train_index": df.index[train_idx].tolist(),
+                 "test_index": df.index[test_idx].tolist(), "metrics": metrics}, MODEL_PATH)
     METRICS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    METRICS_PATH.write_text(json.dumps(metrics, indent=2, default=float))
+    METRICS_PATH.write_text(json.dumps(metrics, indent=2) + "\n")
 
     print_report(metrics)
     print(f"Saved model to {MODEL_PATH}\nSaved metrics to {METRICS_PATH}")
@@ -104,11 +112,11 @@ def print_report(m: dict):
     cm = m["test"]["confusion_matrix"]
     print(f"\nConfusion matrix (all): TN={cm['tn']}  FP={cm['fp']}  FN={cm['fn']}  TP={cm['tp']}")
 
-    print(f"\nAQ-10 rule (score > {REFERRAL_CUTOFF}) test accuracy: {m['aq10_rule_baseline_test_accuracy']:.3f}")
-    if m["label_equals_aq10_rule_on_all_rows"]:
-        print("NOTE: every label in this dataset equals the AQ-10 cutoff rule. The model can only\n"
-              "      learn that rule, so high accuracy does not show it detects autism beyond the\n"
-              "      questionnaire. Clinically diagnosed labels are needed for that.")
+    print(f"\nAQ-10 rule (score >= {REFERRAL_CUTOFF}) test accuracy: {m['aq10_rule_baseline_test_accuracy']:.3f}")
+    print(f"Labels corrected from 'above 6' to '6 or above': {m['labels_corrected']} people")
+    print("NOTE: every label equals the AQ-10 cutoff rule. The model can only learn that rule, so\n"
+          "      high accuracy does not show it detects autism beyond the questionnaire.\n"
+          "      Clinically diagnosed labels are needed for that.")
     print(line)
 
 

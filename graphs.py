@@ -17,7 +17,7 @@ from asd.aq10 import GROUPS, REFERRAL_CUTOFF
 from asd.config import DATA_PATH, GRAPHS_DIR, MODEL_PATH, RANDOM_STATE
 from asd.data import FEATURES, GROUP, SCORE_COLS, TARGET, load_dataset
 
-LABELS = ["No ASD traits", "ASD traits"]
+LABELS = ["Below cutoff", "At or above cutoff"]
 # The dataset's 'autism' column means "immediate family member with autism".
 DISPLAY_NAMES = {"autism": "family_member_with_asd"}
 
@@ -73,12 +73,13 @@ def plot_score_distribution(df):
     fig, ax = plt.subplots(figsize=(8, 5))
     ax.bar(counts.index, counts[0], label=LABELS[0], color="#7fb3d5")
     ax.bar(counts.index, counts[1], bottom=counts[0], label=LABELS[1], color="#c0392b")
-    ax.axvline(REFERRAL_CUTOFF + 0.5, color="black", linestyle="--", label=f"Cutoff (score > {REFERRAL_CUTOFF})")
+    ax.axvline(REFERRAL_CUTOFF - 0.5, color="black", linestyle="--",
+               label=f"Referral cutoff ({REFERRAL_CUTOFF} or above)")
     ax.set_xticks(range(11))
     ax.set_ylim(0, counts.sum(axis=1).max() * 1.15)  # headroom so the tallest bar isn't clipped
     ax.set_xlabel("AQ-10 total score")
     ax.set_ylabel("People")
-    ax.set_title("Labels follow the AQ-10 cutoff exactly (all data)")
+    ax.set_title("The labels are the AQ-10 cutoff, not diagnoses (all data)")
     ax.legend()
     save(fig, "aq10_score_distribution.png")
 
@@ -90,7 +91,7 @@ def main():
     model = bundle["model"]
 
     df = load_dataset(DATA_PATH)
-    test = df.iloc[bundle["test_index"]]
+    test = df.loc[bundle["test_index"]]
     X, y = test[FEATURES], test[TARGET].to_numpy()
     groups = test[GROUP].to_numpy()
     prob = model.predict_proba(X)[:, 1]

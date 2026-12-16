@@ -16,8 +16,9 @@ GROUPS = (ADULT, ADOLESCENT)
 ADOLESCENT_MIN_AGE = 12
 ADULT_MIN_AGE = 17
 
-# A total above this suggests referral for a specialist assessment. The dataset's
-# asd_status label is exactly this rule applied to the item scores.
+# A total of this or more suggests referral for a specialist assessment: the cut-point in
+# Allison et al. (2012) for every AQ-10 version. NICE CG142 first said "more than 6", a
+# mistake it corrected to "6 or above" in June 2021 (Waldren et al., Lancet Psychiatry, 2021).
 REFERRAL_CUTOFF = 6
 
 RESPONSES = ("Definitely agree", "Slightly agree", "Slightly disagree", "Definitely disagree")
@@ -59,6 +60,11 @@ QUESTIONNAIRES = {
         Item("S/he finds it hard to make new friends.", True),
     ),
 }
+
+
+def needs_referral(total):
+    """Whether an AQ-10 total (a number, or a Series of them) reaches the referral cutoff."""
+    return total >= REFERRAL_CUTOFF
 
 
 def age_group(age: float) -> str:

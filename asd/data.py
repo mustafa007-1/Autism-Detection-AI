@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from .aq10 import needs_referral
+
 SCORE_COLS = [f"a{i}_score" for i in range(1, 11)]
 BINARY_COLS = ["gender", "jaundice", "autism", "used_app_before"]  # autism = family member with ASD
 FEATURES = SCORE_COLS + ["age"] + BINARY_COLS + ["ethnicity"]
@@ -28,7 +30,11 @@ def clean_ethnicity(values: pd.Series) -> pd.Series:
 
 
 def load_dataset(path: Path) -> pd.DataFrame:
-    """Read the CSV and return FEATURES + TARGET + GROUP, cleaned and validated."""
+    """Read the CSV and return FEATURES + TARGET + GROUP, cleaned and validated.
+
+    The CSV's own labels say "AQ-10 total above 6", the rule NICE later corrected, so
+    TARGET is recomputed here with the corrected cutoff. The CSV itself is left as published.
+    """
     df = pd.read_csv(path)
 
     missing = set(FEATURES + [TARGET, GROUP]) - set(df.columns)
@@ -51,6 +57,7 @@ def load_dataset(path: Path) -> pd.DataFrame:
     if df[FEATURES + [TARGET, GROUP]].isna().any().any():
         raise ValueError("Dataset contains missing values")
 
+    df[TARGET] = needs_referral(df[SCORE_COLS].sum(axis=1)).astype(int)
     return df.reset_index(drop=True)
 
 

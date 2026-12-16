@@ -10,20 +10,28 @@ from asd.data import build_features
 st.set_page_config(page_title="Autism Trait Screening", page_icon="🧠")
 
 
-@st.cache_resource
-def load_bundle(path: str) -> dict:
+NO_ETHNICITY = "Prefer not to say"
+
+
+@st.cache_resource(max_entries=1)
+def load_bundle(path: str, modified: float) -> dict:  # `modified` reloads the model after retraining
     return joblib.load(path)
+
+
+def as_percent(prob: float) -> str:
+    """A rounded percentage that never claims certainty."""
+    return "below 1%" if prob < 0.01 else "above 99%" if prob > 0.99 else f"{prob:.0%}"
 
 
 st.title("🧠 Autism Trait Screening (AQ-10)")
 st.caption("A screening aid only — it cannot diagnose autism. If you have concerns, "
-           "talk to a doctor or a qualified specialist.")
+           "talk to a doctor or a qualified specialist. Your answers are not saved.")
 
 if not MODEL_PATH.exists():
     st.error("Model file not found. Run `python train_model.py` first.")
     st.stop()
 
-bundle = load_bundle(str(MODEL_PATH))
+bundle = load_bundle(str(MODEL_PATH), MODEL_PATH.stat().st_mtime)
 model = bundle["model"]
 metrics = bundle["metrics"]
 if metrics["sklearn_version"] != sklearn.__version__:
@@ -37,7 +45,7 @@ if group == aq10.ADOLESCENT:
     st.info("Ages 12–16 use the **AQ-10 Adolescent** questionnaire, completed by a parent or carer "
             "about the young person.")
 else:
-    st.info("Ages 17+ use the **AQ-10 Adult** questionnaire. Answer about the person being screened.")
+    st.info("Ages 17+ use the **AQ-10 Adult** questionnaire. The person being screened should answer for themselves.")
 
 with st.form("screening"):
     st.subheader("Questionnaire")
@@ -48,10 +56,11 @@ with st.form("screening"):
     ]
 
     st.subheader("Background")
+    st.caption("Used by the model only. These answers hardly affect the estimate and never change the score.")
     col1, col2 = st.columns(2)
     with col1:
         gender = st.selectbox("Gender", ["Female", "Male"], index=None, key="gender")
-        ethnicity = st.selectbox("Ethnicity", model.known_ethnicities(), index=None, key="ethnicity")
+        ethnicity = st.selectbox("Ethnicity", [*model.known_ethnicities(), NO_ETHNICITY], index=None, key="ethnicity")
     with col2:
         jaundice = st.radio("Born with jaundice?", ["No", "Yes"], horizontal=True, key="jaundice")
         family = st.radio("Immediate family member with autism?", ["No", "Yes"], horizontal=True,
@@ -73,22 +82,25 @@ elif submitted:
                        family_asd=family == "Yes", used_app_before=used_before == "Yes",
                        ethnicity=ethnicity)
     prob = float(model.predict_proba(X)[0, 1])
-    model_positive = prob >= 0.5
-    rule_positive = total > aq10.REFERRAL_CUTOFF
+    refer = aq10.needs_referral(total)
 
     st.divider()
     c1, c2 = st.columns(2)
     c1.metric("AQ-10 score", f"{total} / 10")
-    c2.metric("Model probability of ASD traits", f"{prob:.0%}")
+    c2.metric("Model estimate", as_percent(prob),
+              help="How likely the model thinks it is that these answers reach the referral cutoff. "
+                   "It is not the probability of being autistic.")
 
-    if model_positive:
-        st.error("**Higher likelihood of autism traits.** Consider asking a doctor about a specialist "
-                 "autism assessment.")
+    # The published cutoff decides the advice; the model only reproduces it.
+    if refer:
+        st.warning(f"**At or above the referral cutoff ({aq10.REFERRAL_CUTOFF} or more).** This is not a "
+                   "diagnosis. It is the level at which a full autism assessment is recommended, so "
+                   "consider talking to a doctor about one.")
     else:
-        st.success("**Lower likelihood of autism traits.** If you still have concerns, a doctor can advise.")
-    if model_positive != rule_positive:
-        st.info(f"The model and the AQ-10 cutoff (score above {aq10.REFERRAL_CUTOFF}) disagree here, "
-                "so treat this result as uncertain.")
+        st.info(f"**Below the referral cutoff ({aq10.REFERRAL_CUTOFF} or more).** This does not rule autism "
+                "out. If you have concerns, talk to a doctor, who can refer you whatever the score.")
+    if (prob >= 0.5) != refer:
+        st.info("The model and the AQ-10 cutoff disagree here. Go by the score.")
 
 with st.expander("About this model"):
     test = metrics["test"]
@@ -98,5 +110,7 @@ with st.expander("About this model"):
         f"- Held-out test set ({metrics['n_test']} people): accuracy {test['accuracy']:.1%}, "
         f"ROC AUC {test['roc_auc']:.3f}.\n"
         f"- The training labels come from the AQ-10 cutoff itself, not from clinical diagnoses, so the "
-        f"model reproduces the questionnaire rather than adding diagnostic evidence beyond it."
+        f"model reproduces the questionnaire rather than adding diagnostic evidence beyond it.\n"
+        f"- The cutoff is {aq10.REFERRAL_CUTOFF} or above, as in Allison et al. (2012) and NICE guideline "
+        f"CG142 since June 2021."
     )
